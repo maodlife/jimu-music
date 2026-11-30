@@ -1,12 +1,19 @@
 package com.lostf1sh.pixelplayeross.data.worker
 
 import android.Manifest
+import android.content.ContentProvider
+import android.content.ContentResolver
+import android.content.ContentValues
 import android.content.Context
+import android.content.ContextWrapper
+import android.database.Cursor
 import android.database.MatrixCursor
 import android.net.Uri
 import android.os.Build
 import android.provider.MediaStore
-import androidx.concurrent.futures.ResolvableFuture
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.emptyPreferences
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -21,12 +28,13 @@ import com.lostf1sh.pixelplayeross.data.database.MusicDao
 import com.lostf1sh.pixelplayeross.data.database.PixelPlayerDatabase
 import com.lostf1sh.pixelplayeross.data.preferences.UserPreferencesRepository
 import com.lostf1sh.pixelplayeross.data.service.PlaybackActivityTracker
-import io.mockk.coEvery
-import io.mockk.every
-import io.mockk.mockk
+import dagger.hilt.android.EntryPointAccessors
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.serialization.json.Json
 import org.junit.After
 import org.junit.Before
 import org.junit.Rule
@@ -50,12 +58,9 @@ class SyncWorkerTest {
     private lateinit var context: Context
     private lateinit var database: PixelPlayerDatabase
     private lateinit var musicDao: MusicDao
-    private lateinit var mockContentResolver: android.content.ContentResolver
+    private lateinit var preferences: UserPreferencesRepository
 
-
-    class TestSyncWorkerFactory(
-        private val dao: MusicDao,
-        private val preferences: UserPreferencesRepository = createTestPreferencesRepository(),
+    private inner class TestSyncWorkerFactory(
         private val tracker: LocalLibraryChangeTracker = LocalLibraryChangeTracker()
     ) : WorkerFactory() {
         override fun createWorker(
@@ -64,14 +69,17 @@ class SyncWorkerTest {
             workerParameters: WorkerParameters
         ): ListenableWorker? {
             return if (workerClassName == SyncWorker::class.java.name) {
+                val services = EntryPointAccessors.fromApplication(
+                    appContext.applicationContext, LocalScanTestDependencies::class.java,
+                )
                 SyncWorker(
                     appContext = appContext,
                     workerParams = workerParameters,
-                    musicDao = dao,
+                    musicDao = musicDao,
                     userPreferencesRepository = preferences,
-                    lyricsRepository = mockk(relaxed = true),
-                    cloudSyncCoordinator = mockk(relaxed = true),
-                    artistImageRepository = mockk(relaxed = true),
+                    lyricsRepository = services.lyricsRepository(),
+                    cloudSyncCoordinator = services.cloudSyncCoordinator(),
+                    artistImageRepository = services.artistImageRepository(),
                     localLibraryChangeTracker = tracker
                 )
             } else {
@@ -79,7 +87,6 @@ class SyncWorkerTest {
             }
         }
     }
-
 
     @Before
     fun setUp() {
@@ -89,7 +96,13 @@ class SyncWorkerTest {
             .allowMainThreadQueries()
             .build()
         musicDao = database.musicDao()
-        mockContentResolver = mockk()
+        preferences = UserPreferencesRepository(MemoryPreferences(), Json)
+        runBlocking {
+            preferences.setExtractArtistsFromTitle(false)
+            preferences.clearArtistSettingsRescanRequired()
+            preferences.setMinSongDuration(10_000)
+            preferences.setMetadataCharsetRepairVersion(SyncWorker.CURRENT_METADATA_CHARSET_REPAIR_VERSION)
+        }
     }
 
     @After
@@ -134,11 +147,10 @@ class SyncWorkerTest {
         return MatrixCursor(arrayOf(MediaStore.Audio.GenresColumns.NAME))
     }
 
-
     @Test
     fun testSyncWorker_success_whenMediaStoreHasData() = runBlocking {
-        every { mockContentResolver.query(any(), any(), any(), any(), any()) } answers {
-            when (firstArg<Uri>().toString()) {
+        val testContext = mediaContext { uri, _, _, _ ->
+            when (uri.toString()) {
                 MediaStore.Audio.Media.EXTERNAL_CONTENT_URI.toString() -> createMockSongCursor()
                 MediaStore.Audio.Albums.EXTERNAL_CONTENT_URI.toString() -> createMockAlbumCursor()
                 MediaStore.Audio.Artists.EXTERNAL_CONTENT_URI.toString() -> createMockArtistCursor()
@@ -146,15 +158,9 @@ class SyncWorkerTest {
             }
         }
 
-
-        val testContext = object : ContextWrapper(context) {
-            override fun getContentResolver(): android.content.ContentResolver {
-                return mockContentResolver
-            }
-        }
-
         val worker = TestListenableWorkerBuilder<SyncWorker>(testContext)
-            .setWorkerFactory(TestSyncWorkerFactory(musicDao))
+            .setWorkerFactory(TestSyncWorkerFactory())
+            .setInputData(workDataOf(SyncWorker.INPUT_RUN_MAINTENANCE to false))
             .build()
 
         val result = worker.doWork()
@@ -177,18 +183,13 @@ class SyncWorkerTest {
 
     @Test
     fun testSyncWorker_success_whenMediaStoreIsEmpty() = runBlocking {
-        every { mockContentResolver.query(any(), any(), any(), any(), any()) } answers {
-            MatrixCursor(secondArg<Array<String>?>() ?: emptyArray())
-        }
-
-        val testContext = object : ContextWrapper(context) {
-            override fun getContentResolver(): android.content.ContentResolver {
-                return mockContentResolver
-            }
+        val testContext = mediaContext { _, projection, _, _ ->
+            MatrixCursor(projection)
         }
 
         val worker = TestListenableWorkerBuilder<SyncWorker>(testContext)
-            .setWorkerFactory(TestSyncWorkerFactory(musicDao))
+            .setWorkerFactory(TestSyncWorkerFactory())
+            .setInputData(workDataOf(SyncWorker.INPUT_RUN_MAINTENANCE to false))
             .build()
 
         val result = worker.doWork()
@@ -200,21 +201,11 @@ class SyncWorkerTest {
 
     @Test
     fun incrementalSync_recoversAlbumTracksIndexedWithOldTimestamps() = runBlocking {
-        val preferences = createTestPreferencesRepository()
-        var lastSyncTimestamp = 0L
-        coEvery { preferences.getLastSyncTimestamp() } answers { lastSyncTimestamp }
-        coEvery { preferences.setLastSyncTimestamp(any()) } answers {
-            lastSyncTimestamp = firstArg()
-        }
-
         var visibleTrackCount = 3
         val songSelections = mutableListOf<String>()
-        every { mockContentResolver.query(any(), any(), any(), any(), any()) } answers {
-            val projection = secondArg<Array<String>>()
+        val testContext = mediaContext { uri, projection, selection, selectionArgs ->
             val cursor = MatrixCursor(projection)
-            if (firstArg<Uri>() == MediaStore.Audio.Media.EXTERNAL_CONTENT_URI) {
-                val selection = thirdArg<String>()
-                val selectionArgs = arg<Array<String>>(3)
+            if (uri == MediaStore.Audio.Media.EXTERNAL_CONTENT_URI) {
                 val usesTimestamp = selection.contains("${MediaStore.Audio.Media.DATE_MODIFIED} > ?")
                 if (MediaStore.Audio.Media.TITLE in projection) {
                     songSelections += selection
@@ -245,19 +236,15 @@ class SyncWorkerTest {
             }
             cursor
         }
-
-        val testContext = object : ContextWrapper(context) {
-            override fun getContentResolver() = mockContentResolver
-        }
         suspend fun sync(): ListenableWorker.Result =
             TestListenableWorkerBuilder<SyncWorker>(testContext)
-                .setWorkerFactory(TestSyncWorkerFactory(musicDao, preferences))
+                .setWorkerFactory(TestSyncWorkerFactory())
                 .setInputData(workDataOf(SyncWorker.INPUT_RUN_MAINTENANCE to false))
                 .build()
                 .doWork()
 
         assertSuccessfulSongCount(sync(), expectedCount = 3)
-        assertThat(lastSyncTimestamp).isGreaterThan(100_000L)
+        assertThat(preferences.getLastSyncTimestamp()).isGreaterThan(100_000L)
         val editedSong = musicDao.getSongByIdOnce(1L)!!.copy(
             title = "My title",
             titleUserEdited = true
@@ -282,10 +269,9 @@ class SyncWorkerTest {
         val tracker = LocalLibraryChangeTracker()
         var visibleTrackCount = 3
         var songQueries = 0
-        every { mockContentResolver.query(any(), any(), any(), any(), any()) } answers {
-            val projection = secondArg<Array<String>>()
+        val testContext = mediaContext { uri, projection, _, _ ->
             val cursor = MatrixCursor(projection)
-            if (firstArg<Uri>() == MediaStore.Audio.Media.EXTERNAL_CONTENT_URI) {
+            if (uri == MediaStore.Audio.Media.EXTERNAL_CONTENT_URI) {
                 addMadeOfGlassRows(cursor, projection, trackCount = visibleTrackCount)
                 if (MediaStore.Audio.Media.TITLE in projection && songQueries++ == 0) {
                     // MediaStore finishes indexing the rest of the copy after this scan read it.
@@ -295,13 +281,9 @@ class SyncWorkerTest {
             }
             cursor
         }
-
-        val testContext = object : ContextWrapper(context) {
-            override fun getContentResolver() = mockContentResolver
-        }
         suspend fun sync(): ListenableWorker.Result =
             TestListenableWorkerBuilder<SyncWorker>(testContext)
-                .setWorkerFactory(TestSyncWorkerFactory(musicDao, tracker = tracker))
+                .setWorkerFactory(TestSyncWorkerFactory(tracker))
                 .setInputData(workDataOf(SyncWorker.INPUT_RUN_MAINTENANCE to false))
                 .build()
                 .doWork()
@@ -317,21 +299,18 @@ class SyncWorkerTest {
 
     @Test
     fun incrementalSync_defersDuringPlayback_unlessBypassRequested() = runBlocking {
-        every { mockContentResolver.query(any(), any(), any(), any(), any()) } answers {
-            when (firstArg<Uri>().toString()) {
+        val testContext = mediaContext { uri, _, _, _ ->
+            when (uri.toString()) {
                 MediaStore.Audio.Media.EXTERNAL_CONTENT_URI.toString() -> createMockSongCursor()
                 else -> createMockGenreCursor()
             }
-        }
-        val testContext = object : ContextWrapper(context) {
-            override fun getContentResolver() = mockContentResolver
         }
         suspend fun sync(
             bypassPlaybackDeferral: Boolean,
             runAttemptCount: Int = 0
         ): ListenableWorker.Result =
             TestListenableWorkerBuilder<SyncWorker>(testContext)
-                .setWorkerFactory(TestSyncWorkerFactory(musicDao))
+                .setWorkerFactory(TestSyncWorkerFactory())
                 .setInputData(
                     workDataOf(
                         SyncWorker.INPUT_RUN_MAINTENANCE to false,
@@ -361,23 +340,11 @@ class SyncWorkerTest {
 
     @Test
     fun incrementalSync_repairsMetadataTextDamagedBeforeTheCharsetFix() = runBlocking {
-        val preferences = createTestPreferencesRepository()
-        var repairVersion = SyncWorker.CURRENT_METADATA_CHARSET_REPAIR_VERSION
-        coEvery { preferences.getMetadataCharsetRepairVersion() } answers { repairVersion }
-        coEvery { preferences.setMetadataCharsetRepairVersion(any()) } answers {
-            repairVersion = firstArg()
-        }
-        var lastSyncTimestamp = 0L
-        coEvery { preferences.getLastSyncTimestamp() } answers { lastSyncTimestamp }
-
         var damaged = true
         val songSelections = mutableListOf<String>()
-        every { mockContentResolver.query(any(), any(), any(), any(), any()) } answers {
-            val projection = secondArg<Array<String>>()
+        val testContext = mediaContext { uri, projection, selection, selectionArgs ->
             val cursor = MatrixCursor(projection)
-            if (firstArg<Uri>() == MediaStore.Audio.Media.EXTERNAL_CONTENT_URI) {
-                val selection = thirdArg<String>()
-                val selectionArgs = arg<Array<String>>(3)
+            if (uri == MediaStore.Audio.Media.EXTERNAL_CONTENT_URI) {
                 val usesTimestamp = selection.contains("${MediaStore.Audio.Media.DATE_MODIFIED} > ?")
                 if (MediaStore.Audio.Media.TITLE in projection) {
                     songSelections += selection
@@ -417,13 +384,9 @@ class SyncWorkerTest {
             }
             cursor
         }
-
-        val testContext = object : ContextWrapper(context) {
-            override fun getContentResolver() = mockContentResolver
-        }
         suspend fun sync(): ListenableWorker.Result =
             TestListenableWorkerBuilder<SyncWorker>(testContext)
-                .setWorkerFactory(TestSyncWorkerFactory(musicDao, preferences))
+                .setWorkerFactory(TestSyncWorkerFactory())
                 .setInputData(workDataOf(SyncWorker.INPUT_RUN_MAINTENANCE to false))
                 .build()
                 .doWork()
@@ -438,8 +401,8 @@ class SyncWorkerTest {
         // After the update: the repair has not run yet, and every file is older than the
         // last sync, so a plain incremental sync would not read any of them.
         damaged = false
-        repairVersion = 0
-        lastSyncTimestamp = TimeUnit.DAYS.toMillis(365L * 1000)
+        preferences.setMetadataCharsetRepairVersion(0)
+        preferences.setLastSyncTimestamp(TimeUnit.DAYS.toMillis(365L * 1000))
 
         assertSuccessfulSongCount(sync(), expectedCount = 3)
         assertThat(songSelections.last()).doesNotContain("${MediaStore.Audio.Media.DATE_MODIFIED} > ?")
@@ -451,14 +414,48 @@ class SyncWorkerTest {
         assertThat(musicDao.getAlbumCount().first()).isEqualTo(1)
         // The artist stored under the damaged name is left without songs and removed.
         assertThat(musicDao.getAllArtistsListRaw().map { it.name }).containsExactly("Céline")
-        assertThat(repairVersion).isEqualTo(SyncWorker.CURRENT_METADATA_CHARSET_REPAIR_VERSION)
+        assertThat(preferences.getMetadataCharsetRepairVersion()).isEqualTo(SyncWorker.CURRENT_METADATA_CHARSET_REPAIR_VERSION)
 
         // The repair runs once; the next sync is an ordinary timestamp-filtered one.
         assertSuccessfulSongCount(sync(), expectedCount = 3)
         assertThat(songSelections.last()).contains("${MediaStore.Audio.Media.DATE_MODIFIED} > ?")
     }
 
-    private fun addMadeOfGlassRows(cursor: MatrixCursor, projection: Array<String>, trackCount: Int) {
+    // Query through the platform resolver. Reflecting on ContentResolver methods in a mock
+    // loads framework types that are unavailable on some supported Android versions.
+    private fun mediaContext(
+        queryMedia: (Uri, Array<out String>, String, Array<out String>) -> Cursor,
+    ): Context {
+        val provider = object : ContentProvider() {
+            override fun onCreate() = true
+
+            override fun query(
+                uri: Uri,
+                projection: Array<out String>?,
+                selection: String?,
+                selectionArgs: Array<out String>?,
+                sortOrder: String?,
+            ): Cursor = queryMedia(uri, projection ?: emptyArray(), selection.orEmpty(), selectionArgs ?: emptyArray())
+
+            override fun getType(uri: Uri): String? = null
+            override fun insert(uri: Uri, values: ContentValues?): Uri? = error("Read-only media fixture")
+            override fun delete(uri: Uri, selection: String?, selectionArgs: Array<out String>?): Int =
+                error("Read-only media fixture")
+
+            override fun update(
+                uri: Uri,
+                values: ContentValues?,
+                selection: String?,
+                selectionArgs: Array<out String>?,
+            ): Int = error("Read-only media fixture")
+        }
+        val resolver = ContentResolver.wrap(provider)
+        return object : ContextWrapper(context) {
+            override fun getContentResolver() = resolver
+        }
+    }
+
+    private fun addMadeOfGlassRows(cursor: MatrixCursor, projection: Array<out String>, trackCount: Int) {
         for (track in 1..trackCount) {
             val values = mapOf(
                 MediaStore.Audio.Media._ID to track.toLong(),
@@ -490,28 +487,10 @@ class SyncWorkerTest {
     }
 }
 
-private fun createTestPreferencesRepository(): UserPreferencesRepository {
-    val repository = mockk<UserPreferencesRepository>(relaxed = true)
-    every { repository.artistDelimitersFlow } returns
-        flowOf(UserPreferencesRepository.DEFAULT_ARTIST_DELIMITERS)
-    every { repository.artistWordDelimitersFlow } returns
-        flowOf(UserPreferencesRepository.DEFAULT_ARTIST_WORD_DELIMITERS)
-    every { repository.extractArtistsFromTitleFlow } returns flowOf(false)
-    every { repository.groupByAlbumArtistFlow } returns flowOf(false)
-    every { repository.artistSettingsRescanRequiredFlow } returns flowOf(false)
-    every { repository.allowedDirectoriesFlow } returns flowOf(emptySet())
-    every { repository.blockedDirectoriesFlow } returns flowOf(emptySet())
-    every { repository.minTracksPerAlbumFlow } returns flowOf(1)
-    every { repository.autoScanLrcFilesFlow } returns flowOf(false)
-    coEvery { repository.getDirectoryRulesVersion() } returns 0
-    coEvery { repository.getLastAppliedDirectoryRulesVersion() } returns 0
-    coEvery { repository.getLastSyncTimestamp() } returns 0L
-    coEvery { repository.getMinSongDuration() } returns 10_000
-    // The one-time charset repair reads MediaStore without a timestamp cutoff, which would hide
-    // what the timestamp-based tests check. Tests that cover the repair override this.
-    coEvery { repository.getMetadataCharsetRepairVersion() } returns
-        SyncWorker.CURRENT_METADATA_CHARSET_REPAIR_VERSION
-    return repository
-}
+private class MemoryPreferences : DataStore<Preferences> {
+    override val data = MutableStateFlow(emptyPreferences())
+    private val lock = Mutex()
 
-open class ContextWrapper(base: Context) : android.content.ContextWrapper(base)
+    override suspend fun updateData(transform: suspend (Preferences) -> Preferences): Preferences =
+        lock.withLock { transform(data.value).also { data.value = it } }
+}
