@@ -257,6 +257,16 @@ class PlaylistViewModel @Inject constructor(
         }
     }
 
+    fun playCounts(playlistId: String) = playlistPreferencesRepository.playCounts(playlistId)
+
+    fun incrementPlayCount(playlistId: String, songId: String) = viewModelScope.launch {
+        playlistPreferencesRepository.incrementPlayCount(playlistId, songId)
+    }
+
+    fun resetPlayCount(playlistId: String, songId: String) = viewModelScope.launch {
+        playlistPreferencesRepository.resetPlayCount(playlistId, songId)
+    }
+
     fun createPlaylist(
         name: String,
         coverImageUri: String? = null,

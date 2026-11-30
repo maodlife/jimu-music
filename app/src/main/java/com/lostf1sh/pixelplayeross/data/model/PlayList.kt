@@ -21,7 +21,8 @@ data class Playlist(
     val coverShapeDetail2: Float? = null,
     val coverShapeDetail3: Float? = null,
     val coverShapeDetail4: Float? = null,
-    val source: String = "LOCAL"
+    val source: String = "LOCAL",
+    val playCounts: Map<String, Int>? = null,
 )
 
 enum class PlaylistShapeType {

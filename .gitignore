@@ -9,6 +9,7 @@ hs_err_pid*.log
 .idea/
 
 .gradle
+/.android-build/
 .gradle-local/
 .gradle-temp/
 .kotlin/

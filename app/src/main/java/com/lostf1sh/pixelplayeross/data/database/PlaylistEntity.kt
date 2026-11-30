@@ -44,11 +44,12 @@ data class PlaylistEntity(
     val source: String = "LOCAL",
 )
 
-fun PlaylistEntity.toPlaylist(songIds: List<String>): Playlist {
+fun PlaylistEntity.toPlaylist(songIds: List<String>, playCounts: Map<String, Int>? = null): Playlist {
     return Playlist(
         id = id,
         name = name,
         songIds = songIds,
+        playCounts = playCounts,
         createdAt = createdAt,
         lastModified = lastModified,
         isQueueGenerated = isQueueGenerated,

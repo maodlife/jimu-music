@@ -312,6 +312,7 @@ class PlayerViewModel @Inject constructor(
         )
 
     val stablePlayerState: StateFlow<StablePlayerState> = playbackStateHolder.stablePlayerState
+    val playlistPass = dualPlayerEngine.playlistPass
     val albumArtPaletteStyle: StateFlow<AlbumArtPaletteStyle> = themePreferencesRepository
         .albumArtPaletteStyleFlow
         .stateIn(
@@ -2789,7 +2790,13 @@ class PlayerViewModel @Inject constructor(
     }
 
 
-    fun playSongs(songsToPlay: List<Song>, startSong: Song, queueName: String = "None", playlistId: String? = null) {
+    fun playSongs(
+        songsToPlay: List<Song>,
+        startSong: Song,
+        queueName: String = "None",
+        playlistId: String? = null,
+        forceSequential: Boolean = false,
+    ) {
         cancelPendingFullQueuePlayback()
         val requestToken = beginDirectPlaybackRequest()
         directPlaybackJob = viewModelScope.launch {
@@ -2813,11 +2820,12 @@ class PlayerViewModel @Inject constructor(
             throwIfDirectPlaybackRequestIsStale(requestToken)
             val isShuffleOn = playbackStateHolder.stablePlayerState.value.isShuffleEnabled
 
-            if (!isPersistent) {
+            if (forceSequential || !isPersistent) {
                 playbackStateHolder.updateStablePlayerState { it.copy(isShuffleEnabled = false) }
             }
+            if (forceSequential && isShuffleOn) userPreferencesRepository.setShuffleOn(false)
 
-            val finalSongsToPlay = if (isPersistent && isShuffleOn) {
+            val finalSongsToPlay = if (!forceSequential && isPersistent && isShuffleOn) {
                 withContext(Dispatchers.Default) {
                     QueueUtils.buildAnchoredShuffleQueueSuspending(
                         validSongs,

@@ -255,7 +255,7 @@
     <string name="setcat_trigger_crash_title">Trigger Test Crash</string>
     <string name="setcat_trigger_crash_subtitle">Simulate a crash to test the crash reporting system.</string>
     <string name="setcat_application">Application</string>
-    <string name="setcat_about_pixelplayer_title">About PixelPlayerOSS</string>
+    <string name="setcat_about_pixelplayer_title">About Jimu Music</string>
     <string name="setcat_about_pixelplayer_subtitle">App version, credits, and more.</string>
 
     <string name="backup_summary_none">No sections selected.</string>
@@ -341,7 +341,7 @@
 
     <!-- Updates -->
     <string name="updates_title">Updates</string>
-    <string name="updates_settings_subtitle">Version checks and release channel</string>
+    <string name="updates_settings_subtitle">Installed version and updates</string>
     <string name="updates_check_row_title">Check for updates</string>
     <string name="updates_installed_version">Installed: %1$s</string>
     <string name="updates_channel_stable">Stable</string>

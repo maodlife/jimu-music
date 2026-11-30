@@ -1,5 +1,7 @@
 package com.lostf1sh.pixelplayeross
 
+import com.lostf1sh.pixelplayeross.data.update.AppReleaseSource
+
 import android.app.Application
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -129,7 +131,7 @@ class PixelPlayerApplication : Application(), ImageLoaderFactory, Configuration.
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val channel = NotificationChannel(
                 NOTIFICATION_CHANNEL_ID,
-                "PixelPlayerOSS Music Playback",
+                getString(R.string.jimu_playback_channel),
                 NotificationManager.IMPORTANCE_LOW
             )
             val notificationManager = getSystemService(NotificationManager::class.java)
@@ -142,7 +144,9 @@ class PixelPlayerApplication : Application(), ImageLoaderFactory, Configuration.
 
         m3uSyncCoordinator.get().start()
 
-        updateCheckScheduler.get().start()
+        if (AppReleaseSource.supportsUpdates(packageName)) {
+            updateCheckScheduler.get().start()
+        }
 
         advancedPerformanceDiagnosticsController.get().start(startupScope)
 

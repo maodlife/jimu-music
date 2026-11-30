@@ -24,4 +24,5 @@ data class PlaybackQueueSnapshot(
     val repeatMode: Int = 0,
     val shuffleEnabled: Boolean = false,
     val savedAtEpochMs: Long = System.currentTimeMillis(),
+    val playlistPassNumber: Int = 1,
 )

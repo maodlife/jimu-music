@@ -60,6 +60,22 @@ class PlaylistMigrationTest {
         }
     }
 
+    @Test
+    fun migrationFromSixToSevenKeepsOldPlaylistOrderAndDefaultsToOnePlay() {
+        migrationHelper.createDatabase(DATABASE_NAME, 6).use { db ->
+            db.execSQL("INSERT INTO playlist_songs VALUES ('old-mix', 'a', 0), ('old-mix', 'b', 1)")
+        }
+        migrationHelper.runMigrationsAndValidate(DATABASE_NAME, 7, true, MIGRATION_6_7).use { db ->
+            val sql = """SELECT s.song_id, COALESCE(c.play_count, 1) FROM playlist_songs AS s
+                LEFT JOIN playlist_play_counts AS c USING(playlist_id, song_id)
+                WHERE s.playlist_id = 'old-mix' ORDER BY s.sort_order"""
+            db.query(sql).use { rows ->
+                val plays = buildList { while (rows.moveToNext()) add(rows.getString(0) to rows.getInt(1)) }
+                assertThat(plays).containsExactly("a" to 1, "b" to 1).inOrder()
+            }
+        }
+    }
+
     private companion object {
         const val DATABASE_NAME = "playlist-migration-test"
     }

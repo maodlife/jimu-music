@@ -1,6 +1,7 @@
 package com.lostf1sh.pixelplayeross.data.preferences
 
 import com.lostf1sh.pixelplayeross.data.database.LocalPlaylistDao
+import com.lostf1sh.pixelplayeross.data.database.PlaylistPlayCount
 import com.lostf1sh.pixelplayeross.data.database.TransitionDao
 import com.lostf1sh.pixelplayeross.data.model.Playlist
 import com.lostf1sh.pixelplayeross.data.database.toEntity
@@ -33,7 +34,8 @@ class PlaylistPreferencesRepository @Inject constructor(
         .map { rows ->
             rows.map { row ->
                 row.playlist.toPlaylist(
-                    songIds = row.songs.sortedBy { it.sortOrder }.map { it.songId }
+                    songIds = row.songs.sortedBy { it.sortOrder }.map { it.songId },
+                    playCounts = row.playCounts.associate { it.songId to it.count }.ifEmpty { null },
                 )
             }
         }
@@ -41,6 +43,15 @@ class PlaylistPreferencesRepository @Inject constructor(
     val playlistSongOrderModesFlow: Flow<Map<String, String>> =
         userPreferencesRepository.playlistSongOrderModesFlow
     val playlistsSortOptionFlow: Flow<String> = userPreferencesRepository.playlistsSortOptionFlow
+
+    fun playCounts(playlistId: String): Flow<Map<String, Int>> =
+        localPlaylistDao.observePlayCounts(playlistId).map { rows -> rows.associate { it.songId to it.count } }
+
+    suspend fun incrementPlayCount(playlistId: String, songId: String) =
+        localPlaylistDao.incrementPlayCount(playlistId, songId)
+
+    suspend fun resetPlayCount(playlistId: String, songId: String) =
+        localPlaylistDao.resetPlayCount(playlistId, songId)
 
     suspend fun createPlaylist(
         name: String,
@@ -119,9 +130,9 @@ class PlaylistPreferencesRepository @Inject constructor(
      *
      * @return false when the playlist no longer exists, in which case nothing is written.
      */
-    suspend fun replacePlaylistSongs(playlistId: String, songIds: List<String>): Boolean {
+    suspend fun replacePlaylistSongs(playlistId: String, songIds: List<String>, restoredCounts: Map<String, Int> = emptyMap()): Boolean {
         ensureMigratedIfNeeded()
-        return localPlaylistDao.replaceSongsOfExistingPlaylist(playlistId, songIds)
+        return localPlaylistDao.replaceSongsOfExistingPlaylist(playlistId, songIds, countRows(playlistId, songIds, restoredCounts))
     }
 
     suspend fun addSongsToPlaylist(playlistId: String, songIdsToAdd: List<String>) {
@@ -199,7 +210,8 @@ class PlaylistPreferencesRepository @Inject constructor(
     suspend fun replaceAllPlaylists(playlists: List<Playlist>) {
         ensureMigratedIfNeeded()
         localPlaylistDao.replaceAllPlaylistsTransactional(
-            playlists.map { playlist -> playlist.toEntity() to playlist.songIds }
+            playlists.map { playlist -> playlist.toEntity() to playlist.songIds },
+            playlists.flatMap { countRows(it.id, it.songIds, it.playCounts.orEmpty()) },
         )
         userPreferencesRepository.clearLegacyUserPlaylists()
     }
@@ -221,6 +233,14 @@ class PlaylistPreferencesRepository @Inject constructor(
     suspend fun resetPlaylistPreferencesToDefaults() {
         setPlaylistSongOrderModes(emptyMap())
         setPlaylistsSortOption(SortOption.PlaylistNameAZ.storageKey)
+    }
+
+    private fun countRows(playlistId: String, songs: List<String>, counts: Map<String, Int>): List<PlaylistPlayCount> {
+        if (counts.isEmpty()) return emptyList()
+        val members = songs.toHashSet()
+        return counts.mapNotNull { (id, count) ->
+            if (count > 1 && id in members) PlaylistPlayCount(playlistId, id, count) else null
+        }
     }
 
     private suspend fun ensureMigratedIfNeeded() {

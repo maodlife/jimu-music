@@ -116,9 +116,9 @@ class PlaylistsModuleHandlerTest {
     }
 
     @Test
-    fun `playlists keep their name and order across device ids`() = runTest {
+    fun `playlists keep their name order and play counts across device ids`() = runTest {
         val handler = handler(backgroundScope)
-        val local = Playlist("road", "Road trip", listOf("2", "1"))
+        val local = Playlist("road", "Road trip", listOf("2", "1"), playCounts = mapOf("2" to 3))
         val smart = local.copy(id = "smart", source = SMART_PLAYLIST_SOURCE_LEGACY)
         coEvery { playlists.getPlaylistsOnce() } returns listOf(local, smart)
         every { playlists.playlistSongOrderModesFlow } returns flowOf(mapOf("road" to "custom"))
@@ -132,8 +132,8 @@ class PlaylistsModuleHandlerTest {
         coVerify {
             playlists.replaceAllPlaylists(
                 listOf(
-                    local.copy(songIds = listOf("42", "41")),
-                    smart.copy(songIds = listOf("42", "41")),
+                    local.copy(songIds = listOf("42", "41"), playCounts = mapOf("42" to 3)),
+                    smart.copy(songIds = listOf("42", "41"), playCounts = mapOf("42" to 3)),
                 )
             )
             playlists.setPlaylistSongOrderModes(mapOf("road" to "custom"))

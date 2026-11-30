@@ -124,6 +124,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
@@ -1905,7 +1906,10 @@ fun QueuePlaylistSongItem(
     enableSwipeToDismiss: Boolean = false,
     swipeStateIdentity: Long = 0L,
     onDismissSong: () -> Unit = {},
-    isFromPlaylist: Boolean
+    isFromPlaylist: Boolean,
+    leadingControl: (@Composable () -> Unit)? = null,
+    trailingControl: (@Composable () -> Unit)? = null,
+    passLabel: String? = null,
 ) {
     val colors = MaterialTheme.colorScheme
 
@@ -2066,20 +2070,27 @@ fun QueuePlaylistSongItem(
                         targetValue = if (isDragHandleVisible) 6.dp else 12.dp,
                         label = "albumArtPadding"
                     )
-                    Spacer(Modifier.width(albumArtPadding))
-
-                    SmartImage(
-                        model = song.albumArtUriString,
-                        shape = albumShape,
-                        contentDescription = stringResource(R.string.cd_album_art_for_title, song.title),
-                        modifier = Modifier
-                            .size(42.dp)
-                            .clip(albumShape),
-                        contentScale = ContentScale.Crop,
-                        targetSize = SmartImageCompactListTargetSize
-                    )
-
-                    Spacer(Modifier.width(16.dp))
+                    if (leadingControl != null) {
+                        Spacer(Modifier.width(4.dp))
+                        leadingControl()
+                    } else {
+                        Spacer(Modifier.width(albumArtPadding))
+                    }
+                    val roomForArtwork = LocalConfiguration.current.screenWidthDp >= 400 &&
+                        !isRemoveButtonVisible && !isDragHandleVisible
+                    if (leadingControl == null || roomForArtwork) {
+                        SmartImage(
+                            model = song.albumArtUriString,
+                            shape = albumShape,
+                            contentDescription = stringResource(R.string.cd_album_art_for_title, song.title),
+                            modifier = Modifier.size(42.dp).clip(albumShape),
+                            contentScale = ContentScale.Crop,
+                            targetSize = SmartImageCompactListTargetSize,
+                        )
+                        Spacer(Modifier.width(if (leadingControl == null) 16.dp else 8.dp))
+                    } else {
+                        Spacer(Modifier.width(6.dp))
+                    }
 
                     Column(Modifier.weight(1f)) {
                         Text(
@@ -2089,7 +2100,8 @@ fun QueuePlaylistSongItem(
                             style = MaterialTheme.typography.bodyLarge
                         )
                         Text(
-                            song.displayArtist, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            passLabel?.let { "$it · ${song.displayArtist}" } ?: song.displayArtist,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis,
                             style = MaterialTheme.typography.bodyMedium,
                             color = if (isCurrentSong) colors.primary.copy(alpha = 0.8f) else colors.onSurfaceVariant
                         )
@@ -2113,6 +2125,7 @@ fun QueuePlaylistSongItem(
                         Spacer(Modifier.width(8.dp))
                     }
 
+                    trailingControl?.invoke()
                     if (isFromPlaylist) {
                         FilledIconButton(
                             onClick = { onMoreOptionsClick(song) },

@@ -35,6 +35,7 @@ import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.extractor.DefaultExtractorsFactory
 import androidx.media3.extractor.mp3.Mp3Extractor
 import androidx.media3.extractor.flac.FlacExtractor
+import com.lostf1sh.pixelplayeross.data.database.LocalPlaylistDao
 import com.lostf1sh.pixelplayeross.data.model.AudioOutputMode
 import com.lostf1sh.pixelplayeross.data.model.TransitionSettings
 import com.lostf1sh.pixelplayeross.data.offline.CloudOfflineRepository
@@ -234,7 +235,8 @@ class DualPlayerEngine @Inject constructor(
     @param:ApplicationContext private val context: Context,
     private val navidromeStreamProxy: NavidromeStreamProxy,
     private val jellyfinStreamProxy: com.lostf1sh.pixelplayeross.data.jellyfin.JellyfinStreamProxy,
-    private val cloudOfflineRepository: CloudOfflineRepository
+    private val cloudOfflineRepository: CloudOfflineRepository,
+    private val playlistDao: LocalPlaylistDao,
 ) {
     private companion object {
         // A local file reaches READY in ~100ms with a working output path, so 1.5s of
@@ -300,6 +302,36 @@ class DualPlayerEngine @Inject constructor(
 
     private val _sleepTimerHold = MutableStateFlow(SleepTimerHold())
     val sleepTimerHold: StateFlow<SleepTimerHold> = _sleepTimerHold.asStateFlow()
+
+    data class PlaylistPass(val playlistId: String?, val songId: String?, val number: Int, val total: Int)
+
+    private var playCounts = emptyMap<Pair<String, String>, Int>()
+    private val _playlistPass = MutableStateFlow(PlaylistPass(null, null, 1, 1))
+    val playlistPass = _playlistPass.asStateFlow()
+    private val _holdPlaylistCrossfade = MutableStateFlow(false)
+    val holdPlaylistCrossfade = _holdPlaylistCrossfade.asStateFlow()
+
+    private val anotherPlaylistPass: Boolean
+        get() = playerA.repeatMode != Player.REPEAT_MODE_ONE && _playlistPass.value.run { number < total }
+
+    private fun countFor(item: MediaItem?): Int {
+        val playlist = item?.let(MediaItemBuilder::playlistIdOf) ?: return 1
+        return playCounts[playlist to item.mediaId] ?: 1
+    }
+
+    fun setPlaylistPassNumber(number: Int) {
+        val item = playerA.currentMediaItem
+        _playlistPass.value = PlaylistPass(
+            item?.let(MediaItemBuilder::playlistIdOf), item?.mediaId, number.coerceAtLeast(1), countFor(item),
+        )
+        // Counted tracks run from start to finish on the master, including their last pass.
+        // A short incoming track could otherwise end during its fade on the auxiliary player.
+        val next = playerA.nextMediaItemIndex
+        val countedIncoming = next in 0 until playerA.mediaItemCount && countFor(playerA.getMediaItemAt(next)) > 1
+        _holdPlaylistCrossfade.value = playerA.repeatMode != Player.REPEAT_MODE_ONE &&
+            (_playlistPass.value.total > 1 || countedIncoming)
+        applyPauseAtEndOfMediaItems()
+    }
 
     /** What TransitionController asked for; the effective flag also honours the sleep-timer hold. */
     private var transitionPauseAtEnd = false
@@ -434,11 +466,14 @@ class DualPlayerEngine @Inject constructor(
                 cancelAudioOffloadFallback()
                 // A crossfade's outgoing player also pauses at its end, but by then the
                 // incoming one is the track the sleep timer is waiting on.
-                if (reason == Player.PLAY_WHEN_READY_CHANGE_REASON_END_OF_MEDIA_ITEM &&
-                    _sleepTimerHold.value.pauseAtEndOfCurrentItem &&
-                    !transitionRunning
-                ) {
-                    onPausedAtEndOfItemListeners.toList().forEach { it() }
+                if (reason == Player.PLAY_WHEN_READY_CHANGE_REASON_END_OF_MEDIA_ITEM && !transitionRunning) {
+                    if (_sleepTimerHold.value.pauseAtEndOfCurrentItem) {
+                        onPausedAtEndOfItemListeners.toList().forEach { it() }
+                    } else if (anotherPlaylistPass) {
+                        setPlaylistPassNumber(_playlistPass.value.number + 1)
+                        playerA.seekTo(0L)
+                        playerA.play()
+                    }
                 }
             }
         }
@@ -487,6 +522,7 @@ class DualPlayerEngine @Inject constructor(
         }
 
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+            setPlaylistPassNumber(1)
             lastMediaItemTransitionAtMs = SystemClock.elapsedRealtime()
             cancelAudioOffloadFallback()
             
@@ -520,6 +556,7 @@ class DualPlayerEngine @Inject constructor(
         }
 
         override fun onTimelineChanged(timeline: Timeline, reason: Int) {
+            setPlaylistPassNumber(_playlistPass.value.number)
             if (transitionRunning) return
             // While the master timeline is only a crossfade window over the real queue,
             // rebuilding the snapshot from it would silently truncate the queue to
@@ -576,6 +613,10 @@ class DualPlayerEngine @Inject constructor(
             ) {
                 lastSeekAtMs = SystemClock.elapsedRealtime()
             }
+        }
+
+        override fun onRepeatModeChanged(repeatMode: Int) {
+            setPlaylistPassNumber(1)
         }
     }
 
@@ -711,6 +752,14 @@ class DualPlayerEngine @Inject constructor(
         playerA = buildPlayer()
 
         addMasterPlayerListeners(playerA)
+
+        setPlaylistPassNumber(1)
+        scope.launch {
+            playlistDao.observeAllPlayCounts().collect { rows ->
+                playCounts = rows.associate { (it.playlistId to it.songId) to it.count }
+                setPlaylistPassNumber(_playlistPass.value.number)
+            }
+        }
 
         _activeAudioSessionId.value = playerA.audioSessionId
         isReleased = false
@@ -867,6 +916,7 @@ class DualPlayerEngine @Inject constructor(
 
     private fun rebuildPlayersPreservingMasterState(logMessage: String) {
         val state = capturePlayerRebuildState()
+        val pass = if (state.promotedPresentedAuxiliary) 1 else _playlistPass.value.number
         cancelTransitionForPlayerRebuild()
         cancelAudioOffloadFallback()
 
@@ -890,6 +940,7 @@ class DualPlayerEngine @Inject constructor(
             playerA.setMediaItems(state.mediaItems, state.currentIndex, state.positionMs)
             restoreFullMasterTimelineIfWindowed()
             playerA.repeatMode = state.repeatMode
+            setPlaylistPassNumber(pass)
             playerA.shuffleModeEnabled = state.shuffleModeEnabled
             playerA.prepare()
             playerA.playWhenReady = state.playWhenReady
@@ -1248,7 +1299,7 @@ class DualPlayerEngine @Inject constructor(
     private fun applyPauseAtEndOfMediaItems() {
         if (::playerA.isInitialized) {
             playerA.pauseAtEndOfMediaItems =
-                transitionPauseAtEnd || _sleepTimerHold.value.pauseAtEndOfCurrentItem
+                transitionPauseAtEnd || _sleepTimerHold.value.pauseAtEndOfCurrentItem || anotherPlaylistPass
         }
     }
 
@@ -1582,6 +1633,7 @@ class DualPlayerEngine @Inject constructor(
         // the MediaSession, the queue sheet and the persisted snapshot never observe the
         // truncated crossfade window.
         restoreFullMasterTimelineIfWindowed()
+        setPlaylistPassNumber(1)
 
         if (playerA.playWhenReady) requestAudioFocus()
 

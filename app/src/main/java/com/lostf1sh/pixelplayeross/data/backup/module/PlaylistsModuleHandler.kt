@@ -77,7 +77,10 @@ class PlaylistsModuleHandler @Inject constructor(
         val cloudSongIds = buildCloudSongIdSet()
 
         val filteredPlaylists = playlists.map { playlist ->
-            playlist.copy(songIds = playlist.songIds.filter { id -> id !in cloudSongIds })
+            playlist.copy(
+                songIds = playlist.songIds.filter { id -> id !in cloudSongIds },
+                playCounts = playlist.playCounts?.filterKeys { it !in cloudSongIds },
+            )
         }
         val songMetadata = songResolver.metadataFor(filteredPlaylists.flatMap { it.songIds })
 
@@ -310,7 +313,9 @@ class PlaylistsModuleHandler @Inject constructor(
                 // Only this playlist's songs are written: its name, cover and lastModified, and
                 // the other playlists, keep any edit made since they were read.
                 if (songIds != current.songIds &&
-                    playlistPreferencesRepository.replacePlaylistSongs(current.id, songIds)
+                    playlistPreferencesRepository.replacePlaylistSongs(
+                        current.id, songIds, remapCounts(backup.playCounts?.filterKeys { it in newlyResolved }, resolution.resolvedSongIds),
+                    )
                 ) {
                     grownCount++
                 }
@@ -456,7 +461,10 @@ class PlaylistsModuleHandler @Inject constructor(
         }
 
         val resolvedPlaylists = playlists.map { playlist ->
-            playlist.copy(songIds = playlist.songIds.mapNotNull { songId -> resolutionCache[songId] })
+            playlist.copy(
+                songIds = playlist.songIds.mapNotNull { songId -> resolutionCache[songId] },
+                playCounts = remapCounts(playlist.playCounts, resolutionCache).ifEmpty { null },
+            )
         }
         return PlaylistsResolution(resolvedPlaylists, resolutionCache)
     }
@@ -469,6 +477,9 @@ class PlaylistsModuleHandler @Inject constructor(
         val unresolvedSongIds: Set<String>
             get() = resolvedSongIds.filterValues { it == null }.keys
     }
+
+    private fun remapCounts(counts: Map<String, Int>?, resolvedIds: Map<String, String?>): Map<String, Int> =
+        counts.orEmpty().mapNotNull { (oldId, count) -> resolvedIds[oldId]?.let { it to count } }.toMap()
 
     private suspend fun buildCloudSongIdSet(): Set<String> {
         val cloudIds = mutableSetOf<String>()

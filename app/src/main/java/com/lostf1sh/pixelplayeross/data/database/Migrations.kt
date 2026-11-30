@@ -3,6 +3,16 @@ package com.lostf1sh.pixelplayeross.data.database
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 
+val MIGRATION_6_7 = object : Migration(6, 7) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL(
+            """CREATE TABLE IF NOT EXISTS playlist_play_counts (
+                playlist_id TEXT NOT NULL, song_id TEXT NOT NULL, play_count INTEGER NOT NULL,
+                PRIMARY KEY(playlist_id, song_id))"""
+        )
+    }
+}
+
 /**
  * Returns true if [table] already has a column named [column].
  *

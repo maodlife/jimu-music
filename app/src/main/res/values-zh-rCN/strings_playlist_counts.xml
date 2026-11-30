@@ -1,0 +1,9 @@
+<resources>
+    <string name="jimu_playback_channel">音乐播放</string>
+    <string name="app_name">积木音乐</string>
+    <string name="jimu_update_info">安装使用同一签名的新版本 APK 即可升级。歌单和播放次数会保留。</string>
+    <string name="playlist_count_hint">点左侧数字加一遍，点右侧重置箭头恢复为 1 遍。</string>
+    <string name="playlist_count_increment">《%1$s》播放 %2$d 遍，点击加一遍</string>
+    <string name="playlist_count_reset">将《%1$s》重置为 1 遍</string>
+    <string name="playlist_current_pass">第 %1$d / %2$d 遍</string>
+</resources>

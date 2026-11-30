@@ -130,8 +130,9 @@ class TransitionController @Inject constructor(
         // one; once it clears, the current track gets its transition back. A crossfade that
         // is already running is left alone: the swap reschedules for the incoming track.
         scope.launch {
-            engine.sleepTimerHold
-                .map { it.suppressCrossfade }
+            combine(engine.sleepTimerHold, engine.holdPlaylistCrossfade) { timer, playlist ->
+                timer.suppressCrossfade || playlist
+            }
                 .distinctUntilChanged()
                 .drop(1)
                 .collect {
@@ -145,8 +146,7 @@ class TransitionController @Inject constructor(
         transitionSchedulerJob?.cancel()
         engine.setPauseAtEndOfMediaItems(shouldPause = false)
 
-        if (engine.sleepTimerHold.value.suppressCrossfade) {
-            Timber.tag("TransitionDebug").d("Sleep timer holds playback at track end. No transition.")
+        if (engine.sleepTimerHold.value.suppressCrossfade || engine.holdPlaylistCrossfade.value) {
             if (!engine.isTransitionRunning()) engine.cancelNext()
             return
         }

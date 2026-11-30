@@ -1452,6 +1452,7 @@ class MusicService : MediaSessionService() {
             playWhenReady = playWhenReadyOverride ?: player.playWhenReady,
             repeatMode = safeRepeatMode,
             shuffleEnabled = isManualShuffleEnabled,
+            playlistPassNumber = engine.playlistPass.value.number,
         )
     }
 
@@ -1553,6 +1554,7 @@ class MusicService : MediaSessionService() {
                     player.prepare()
                 }
                 player.repeatMode = safeRepeatMode
+                engine.setPlaylistPassNumber(snapshot.playlistPassNumber)
                 player.shuffleModeEnabled = false
                 isManualShuffleEnabled = snapshot.shuffleEnabled
                 if (shouldRestorePlaying) {

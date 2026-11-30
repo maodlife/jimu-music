@@ -55,6 +55,8 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.lostf1sh.pixelplayeross.R
+import com.lostf1sh.pixelplayeross.BuildConfig
+import com.lostf1sh.pixelplayeross.data.update.AppReleaseSource
 import com.lostf1sh.pixelplayeross.data.update.AppRelease
 import com.lostf1sh.pixelplayeross.data.update.UpdateChannel
 import com.lostf1sh.pixelplayeross.data.update.UpdateError
@@ -66,6 +68,33 @@ import timber.log.Timber
 
 @Composable
 fun UpdatesScreen(
+    onBack: () -> Unit,
+    onOpenBackup: () -> Unit,
+) {
+    if (AppReleaseSource.supportsUpdates(LocalContext.current.packageName)) {
+        PublishedUpdatesScreen(onBack, onOpenBackup)
+    } else {
+        Scaffold(topBar = {
+            TopAppBar(
+                title = { Text(stringResource(R.string.updates_title)) },
+                navigationIcon = {
+                    FilledTonalIconButton(onClick = onBack) {
+                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, stringResource(R.string.auth_cd_back))
+                    }
+                },
+            )
+        }) { insets ->
+            Column(Modifier.padding(insets).padding(24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(stringResource(R.string.updates_installed_version, BuildConfig.VERSION_NAME),
+                    style = MaterialTheme.typography.titleLarge)
+                Text(stringResource(R.string.jimu_update_info), style = MaterialTheme.typography.bodyMedium)
+            }
+        }
+    }
+}
+
+@Composable
+private fun PublishedUpdatesScreen(
     onBack: () -> Unit,
     onOpenBackup: () -> Unit,
     viewModel: UpdatesViewModel = hiltViewModel()

@@ -120,6 +120,8 @@ import com.lostf1sh.pixelplayeross.data.model.Song
 import com.lostf1sh.pixelplayeross.presentation.components.MiniPlayerHeight
 import com.lostf1sh.pixelplayeross.presentation.components.PlaylistBottomSheet
 import com.lostf1sh.pixelplayeross.presentation.components.QueuePlaylistSongItem
+import com.lostf1sh.pixelplayeross.presentation.components.PlaylistCountButton
+import com.lostf1sh.pixelplayeross.presentation.components.PlaylistResetCountButton
 import com.lostf1sh.pixelplayeross.presentation.components.SongPickerBottomSheet
 import com.lostf1sh.pixelplayeross.presentation.components.ExpressiveScrollBar
 import com.lostf1sh.pixelplayeross.presentation.components.animatedScrollbarInset
@@ -140,7 +142,7 @@ import com.lostf1sh.pixelplayeross.presentation.utils.performAppCompatHapticFeed
 import com.lostf1sh.pixelplayeross.ui.theme.RoundedSans
 import com.lostf1sh.pixelplayeross.presentation.viewmodel.PlaylistSongsOrderMode
 import com.lostf1sh.pixelplayeross.utils.formatSongCount
-import com.lostf1sh.pixelplayeross.utils.formatTotalDuration
+import com.lostf1sh.pixelplayeross.utils.formatListeningDurationLong
 import racra.compose.smooth_corner_rect_library.AbsoluteSmoothCornerShape
 import sh.calvin.reorderable.ReorderableItem
 import sh.calvin.reorderable.rememberReorderableLazyListState
@@ -171,6 +173,9 @@ fun PlaylistDetailScreen(
 ) {
     val uiState by playlistViewModel.uiState.collectAsStateWithLifecycle()
     val playerStableState by playerViewModel.stablePlayerState.collectAsStateWithLifecycle()
+    val counts by remember(playlistViewModel, playlistId) { playlistViewModel.playCounts(playlistId) }
+        .collectAsStateWithLifecycle(initialValue = emptyMap())
+    val pass by playerViewModel.playlistPass.collectAsStateWithLifecycle()
     val hasCurrentSong by remember {
         derivedStateOf { playerStableState.currentSong != null }
     }
@@ -206,6 +211,9 @@ fun PlaylistDetailScreen(
     val isSmartPlaylist = currentPlaylist?.isSmartPlaylist == true
     val isEditablePlaylist = !isFolderPlaylist && !isSmartPlaylist
     val songsInPlaylist = uiState.currentPlaylistSongs
+    val plannedDuration = remember(songsInPlaylist, counts) {
+        songsInPlaylist.sumOf { song -> song.duration.coerceAtLeast(0L) * (counts[song.id] ?: 1) }
+    }
     val cloudSongsInPlaylist = remember(songsInPlaylist) {
         CloudOfflineRepository.downloadCandidates(songsInPlaylist)
     }
@@ -313,7 +321,7 @@ fun PlaylistDetailScreen(
                         text = stringResource(
                             R.string.presentation_batch_f_status_bullet_step,
                             formatSongCount(songsInPlaylist.size),
-                            formatTotalDuration(songsInPlaylist)
+                            formatListeningDurationLong(plannedDuration)
                         ),
                         style = MaterialTheme.typography.labelMedium.copy(fontFamily = RoundedSans),
                         color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -399,8 +407,8 @@ fun PlaylistDetailScreen(
                                     localReorderableSongs.first(),
                                     currentPlaylist.name,
                                     currentPlaylist.id,
+                                    forceSequential = true,
                                 )
-                                if (playerStableState.isShuffleEnabled) playerViewModel.toggleShuffle()
                             }
                         },
                         modifier = Modifier
@@ -688,6 +696,14 @@ fun PlaylistDetailScreen(
                     }
                 }
 
+                if (localReorderableSongs.isNotEmpty()) {
+                    Text(
+                        stringResource(R.string.playlist_count_hint),
+                        modifier = Modifier.padding(start = 24.dp, end = 20.dp, top = 4.dp, bottom = 4.dp),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
                 if (localReorderableSongs.isEmpty()) {
                     Box(Modifier
                         .fillMaxSize()
@@ -790,6 +806,19 @@ fun PlaylistDetailScreen(
                                             }
                                         },
                                         isFromPlaylist = true,
+                                        leadingControl = {
+                                            PlaylistCountButton(song.title, counts[song.id] ?: 1) {
+                                                playlistViewModel.incrementPlayCount(currentPlaylist.id, song.id)
+                                            }
+                                        },
+                                        trailingControl = {
+                                            PlaylistResetCountButton(song.title, counts[song.id] ?: 1) {
+                                                playlistViewModel.resetPlayCount(currentPlaylist.id, song.id)
+                                            }
+                                        },
+                                        passLabel = if (pass.playlistId == currentPlaylist.id && pass.songId == song.id && pass.total > 1) {
+                                            stringResource(R.string.playlist_current_pass, pass.number.coerceAtMost(pass.total), pass.total)
+                                        } else null,
                                         isReorderModeEnabled = isReorderModeEnabled,
                                         isDragHandleVisible = isReorderModeEnabled && isEditablePlaylist,
                                         isRemoveButtonVisible = isRemoveModeEnabled && isEditablePlaylist,

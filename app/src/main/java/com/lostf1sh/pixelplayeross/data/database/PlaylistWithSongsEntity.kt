@@ -11,5 +11,7 @@ data class PlaylistWithSongsEntity(
         entityColumn = "playlist_id",
         entity = PlaylistSongEntity::class
     )
-    val songs: List<PlaylistSongEntity>
+    val songs: List<PlaylistSongEntity>,
+    @Relation(parentColumn = "id", entityColumn = "playlist_id")
+    val playCounts: List<PlaylistPlayCount> = emptyList(),
 )
