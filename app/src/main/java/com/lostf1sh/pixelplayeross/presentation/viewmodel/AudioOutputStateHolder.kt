@@ -180,9 +180,7 @@ class AudioOutputStateHolder @Inject constructor(
         AudioDeviceInfo.TYPE_USB_ACCESSORY,
         AudioDeviceInfo.TYPE_LINE_DIGITAL,
         AudioDeviceInfo.TYPE_DOCK -> AudioOutputKind.Usb
-        AudioDeviceInfo.TYPE_BLUETOOTH_A2DP,
-        AudioDeviceInfo.TYPE_BLE_HEADSET,
-        AudioDeviceInfo.TYPE_BLE_SPEAKER -> AudioOutputKind.Bluetooth
+        AudioDeviceInfo.TYPE_BLUETOOTH_A2DP, in BLE_OUTPUT_TYPES -> AudioOutputKind.Bluetooth
         AudioDeviceInfo.TYPE_HEARING_AID -> AudioOutputKind.HearingAid
         else -> AudioOutputKind.Other
     }
@@ -197,6 +195,11 @@ class AudioOutputStateHolder @Inject constructor(
     }
 
     private companion object {
+        val BLE_OUTPUT_TYPES = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            setOf(AudioDeviceInfo.TYPE_BLE_HEADSET, AudioDeviceInfo.TYPE_BLE_SPEAKER)
+        } else {
+            emptySet()
+        }
         val MEDIA_OUTPUT_TYPES = setOf(
             AudioDeviceInfo.TYPE_BUILTIN_SPEAKER,
             AudioDeviceInfo.TYPE_WIRED_HEADSET,
@@ -208,9 +211,7 @@ class AudioOutputStateHolder @Inject constructor(
             AudioDeviceInfo.TYPE_USB_ACCESSORY,
             AudioDeviceInfo.TYPE_DOCK,
             AudioDeviceInfo.TYPE_BLUETOOTH_A2DP,
-            AudioDeviceInfo.TYPE_BLE_HEADSET,
-            AudioDeviceInfo.TYPE_BLE_SPEAKER,
             AudioDeviceInfo.TYPE_HEARING_AID,
-        )
+        ) + BLE_OUTPUT_TYPES
     }
 }

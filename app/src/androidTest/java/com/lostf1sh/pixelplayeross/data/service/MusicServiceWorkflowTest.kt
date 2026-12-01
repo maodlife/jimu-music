@@ -37,6 +37,9 @@ import com.lostf1sh.pixelplayeross.data.database.PixelPlayerDatabase
 import com.lostf1sh.pixelplayeross.data.database.SongEntity
 import com.lostf1sh.pixelplayeross.data.service.tile.LastPlaylistTileService.LastPlaylistTileEntryPoint
 import com.lostf1sh.pixelplayeross.utils.MediaItemBuilder
+import com.lostf1sh.pixelplayeross.utils.MediaStorePermissionHelper
+import com.lostf1sh.pixelplayeross.utils.StorageUtils
+import com.lostf1sh.pixelplayeross.utils.localAudioProjection
 import dagger.hilt.android.EntryPointAccessors
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -147,6 +150,21 @@ class MusicServiceWorkflowTest {
             database.close()
         }
         fixtureUris.forEach { context.contentResolver.delete(it, null, null) }
+    }
+
+    @Test
+    fun canReadIndexedAudioAndResolveItsStorageVolume() {
+        val id = fourSongs.first()
+        val uri = checkNotNull(MediaStorePermissionHelper.getMediaStoreUri(context, id))
+        val projection = localAudioProjection(includeGenre = true)
+        val path = checkNotNull(context.contentResolver.query(uri, projection, null, null, null)).use { cursor ->
+            assertThat(cursor.moveToFirst()).isTrue()
+            assertThat(cursor.getLong(cursor.getColumnIndexOrThrow(MediaStore.Audio.Media._ID))).isEqualTo(id)
+            cursor.getString(cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.DATA))
+        }
+        val candidates = MediaStorePermissionHelper.getAudioMediaStoreUris(context, id)
+        assertThat(candidates).contains(uri)
+        assertThat(StorageUtils.getAvailableStorages(context).any { File(path).startsWith(it.path) }).isTrue()
     }
 
     @Test

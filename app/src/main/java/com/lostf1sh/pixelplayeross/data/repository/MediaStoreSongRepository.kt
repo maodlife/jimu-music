@@ -19,6 +19,7 @@ import com.lostf1sh.pixelplayeross.utils.DirectoryRuleResolver
 import com.lostf1sh.pixelplayeross.utils.DirectoryFilterUtils
 import com.lostf1sh.pixelplayeross.utils.LogUtils
 import com.lostf1sh.pixelplayeross.utils.buildLocalAudioSelection
+import com.lostf1sh.pixelplayeross.utils.localAudioProjection
 import com.lostf1sh.pixelplayeross.utils.normalizeMetadataText
 import com.lostf1sh.pixelplayeross.utils.normalizeMetadataTextOrEmpty
 import com.lostf1sh.pixelplayeross.utils.extractArtistsFromTitle
@@ -117,22 +118,7 @@ class MediaStoreSongRepository @Inject constructor(
     ): List<Song> = withContext(Dispatchers.IO) {
         val songs = mutableListOf<Song>()
         val (baseSelection, baseSelectionArgs) = buildLocalAudioSelection(minDurationMs)
-        val projection = arrayOf(
-            MediaStore.Audio.Media._ID,
-            MediaStore.Audio.Media.TITLE,
-            MediaStore.Audio.Media.ARTIST,
-            MediaStore.Audio.Media.ARTIST_ID,
-            MediaStore.Audio.Media.ALBUM,
-            MediaStore.Audio.Media.ALBUM_ID,
-            MediaStore.Audio.Media.DATA,
-            MediaStore.Audio.Media.DURATION,
-            MediaStore.Audio.Media.TRACK,
-            MediaStore.Audio.Media.YEAR,
-            MediaStore.Audio.Media.DATE_ADDED,
-            MediaStore.Audio.Media.DATE_MODIFIED,
-            MediaStore.Audio.Media.MIME_TYPE,
-            MediaStore.Audio.Media.ALBUM_ARTIST,
-        )
+        val projection = localAudioProjection()
 
         val selection = buildString {
             append(baseSelection)

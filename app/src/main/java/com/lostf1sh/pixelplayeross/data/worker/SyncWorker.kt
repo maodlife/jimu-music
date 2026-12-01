@@ -37,6 +37,7 @@ import com.lostf1sh.pixelplayeross.utils.AudioMetaUtils.getAudioMetadata
 import com.lostf1sh.pixelplayeross.utils.DirectoryRuleResolver
 import com.lostf1sh.pixelplayeross.utils.LocalArtworkUri
 import com.lostf1sh.pixelplayeross.utils.buildLocalAudioSelection
+import com.lostf1sh.pixelplayeross.utils.localAudioProjection
 import com.lostf1sh.pixelplayeross.utils.normalizeMetadataTextOrEmpty
 import com.lostf1sh.pixelplayeross.utils.splitArtistsByDelimiters
 import com.lostf1sh.pixelplayeross.utils.traceAsyncSection
@@ -893,28 +894,7 @@ constructor(
         val deepScan = forceMetadata
         val genreMap = fetchGenreMap()
 
-        val projectionList = mutableListOf(
-                MediaStore.Audio.Media._ID,
-                MediaStore.Audio.Media.TITLE,
-                MediaStore.Audio.Media.ARTIST,
-                MediaStore.Audio.Media.ARTIST_ID,
-                MediaStore.Audio.Media.ALBUM,
-                MediaStore.Audio.Media.ALBUM_ID,
-                MediaStore.Audio.Media.ALBUM_ARTIST,
-                MediaStore.Audio.Media.DURATION,
-                MediaStore.Audio.Media.DATA,
-                MediaStore.Audio.Media.MIME_TYPE,
-                MediaStore.Audio.Media.TRACK,
-                MediaStore.Audio.Media.YEAR,
-                MediaStore.Audio.Media.DATE_ADDED,
-                MediaStore.Audio.Media.DATE_MODIFIED
-        )
-
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            projectionList.add(MediaStore.Audio.Media.GENRE)
-        }
-
-        val projection = projectionList.toTypedArray()
+        val projection = localAudioProjection(includeGenre = true)
 
         val (baseSelection, baseArgs) = buildLocalAudioSelection(minSongDurationMs)
         val selectionBuilder = StringBuilder(baseSelection)

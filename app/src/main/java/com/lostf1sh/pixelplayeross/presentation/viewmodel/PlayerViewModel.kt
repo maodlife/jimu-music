@@ -22,6 +22,7 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.session.MediaController
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.os.Bundle
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.getValue
@@ -69,6 +70,7 @@ import com.lostf1sh.pixelplayeross.utils.AppShortcutManager
 import com.lostf1sh.pixelplayeross.utils.ValidatedLyricsImport
 import com.lostf1sh.pixelplayeross.utils.QueueUtils
 import com.lostf1sh.pixelplayeross.utils.MediaItemBuilder
+import com.lostf1sh.pixelplayeross.utils.MediaStorePermissionHelper
 import com.lostf1sh.pixelplayeross.utils.LocalArtworkUri
 import com.lostf1sh.pixelplayeross.utils.LyricsUtils
 import com.lostf1sh.pixelplayeross.utils.StorageType
@@ -85,6 +87,8 @@ import kotlinx.collections.immutable.PersistentList
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.toImmutableList
 import kotlinx.collections.immutable.toPersistentList
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
@@ -565,6 +569,31 @@ class PlayerViewModel @Inject constructor(
         onBufferOverflow = BufferOverflow.DROP_OLDEST
     )
     val writePermissionRequest: SharedFlow<android.content.IntentSender> = _writePermissionRequest.asSharedFlow()
+
+    private val legacyWriteRequests = Channel<Unit>(Channel.CONFLATED)
+    val legacyWritePermissionRequest = legacyWriteRequests.receiveAsFlow()
+    private var legacyWriteResult: CompletableDeferred<Boolean>? = null
+
+    // All callers run on the main dispatcher. Concurrent edits share the permission dialog.
+    private suspend fun awaitLocalWritePermission(): Boolean {
+        if (MediaStorePermissionHelper.supportsItemWriteRequests ||
+            ContextCompat.checkSelfPermission(context, android.Manifest.permission.WRITE_EXTERNAL_STORAGE) ==
+                PackageManager.PERMISSION_GRANTED
+        ) return true
+
+        val result = legacyWriteResult ?: CompletableDeferred<Boolean>().also {
+            legacyWriteResult = it
+            legacyWriteRequests.trySend(Unit)
+        }
+        return result.await()
+    }
+
+    fun onLegacyWritePermissionResult(granted: Boolean) {
+        val result = legacyWriteResult ?: return
+        legacyWriteResult = null
+        result.complete(granted)
+        if (!granted) _toastEvents.tryEmit(context.getString(R.string.player_permission_denied_edit_files))
+    }
 
     private val _deletePermissionRequest = MutableSharedFlow<android.content.IntentSender>(
         extraBufferCapacity = 1,
@@ -3679,7 +3708,7 @@ class PlayerViewModel @Inject constructor(
             }
 
             val confirmed = showMultiDeleteConfirmation(activity, deletableSongs.size)
-            if (!confirmed) {
+            if (!confirmed || !awaitLocalWritePermission()) {
                 onComplete()
                 return@launch
             }
@@ -3792,7 +3821,7 @@ class PlayerViewModel @Inject constructor(
             }
 
             val userConfirmed = songRemovalStateHolder.showDeleteConfirmation(activity, song)
-            if (!userConfirmed) {
+            if (!userConfirmed || !awaitLocalWritePermission()) {
                 onResult(false)
                 return@launch
             }
@@ -4300,25 +4329,13 @@ class PlayerViewModel @Inject constructor(
         coverArtUpdate: CoverArtUpdate?
     ) {
         viewModelScope.launch {
-            val localSongsNeedingPermission = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
-                songs.mapNotNull { song ->
-                    song.id.toLongOrNull()?.takeIf { it > 0 }?.let { song to it }
-                }
-            } else {
-                emptyList()
-            }
-
-            if (localSongsNeedingPermission.isNotEmpty()) {
-                val uris = localSongsNeedingPermission.mapNotNull { (_, songId) ->
-                    android.provider.MediaStore.Audio.Media.getContentUri(
-                        android.provider.MediaStore.VOLUME_EXTERNAL_PRIMARY,
-                        songId
-                    )
+            if (MediaStorePermissionHelper.supportsItemWriteRequests) {
+                val uris = songs.mapNotNull { song ->
+                    song.id.toLongOrNull()?.let(MediaStorePermissionHelper::getMediaStoreUri)
                 }
 
                 if (uris.isNotEmpty()) {
-                    val intentSender = com.lostf1sh.pixelplayeross.utils.MediaStorePermissionHelper
-                        .createWriteRequestIntentSender(context, uris)
+                    val intentSender = MediaStorePermissionHelper.createWriteRequestIntentSender(context, uris)
 
                     if (intentSender != null) {
                         pendingBatchMetadataEdit = PendingBatchMetadataEdit(
@@ -4364,6 +4381,7 @@ class PlayerViewModel @Inject constructor(
         replayGainAlbumGainDb: String?,
         coverArtUpdate: CoverArtUpdate?
     ) {
+        if (songs.any(::isLocalPlaybackSong) && !awaitLocalWritePermission()) return
         var successCount = 0
         var failureCount = 0
         val previousAlbumArts = mutableSetOf<String?>()
@@ -4613,6 +4631,11 @@ class PlayerViewModel @Inject constructor(
     private suspend fun offerToRestoreInterruptedSaves() {
         metadataEditStateHolder.songsAwaitingWriteAccess.collectLatest { uris ->
             if (uris.all { it.toString() in askedInterruptedSaveRestoreUris }) return@collectLatest
+            if (!MediaStorePermissionHelper.supportsItemWriteRequests) {
+                uris.mapTo(askedInterruptedSaveRestoreUris) { it.toString() }
+                if (awaitLocalWritePermission()) onInterruptedSaveRestorePermissionResult(true)
+                return@collectLatest
+            }
             // A request emitted while the player sheet is not collecting would be dropped.
             _writePermissionRequest.subscriptionCount.first { it > 0 }
             // Only one write request can be in flight; wait for an edit's or lyrics save's own
@@ -4622,8 +4645,8 @@ class PlayerViewModel @Inject constructor(
                 if (!otherWriteRequestPending()) break
                 answeredWriteRequests.first { it != answered }
             }
-            val intentSender = com.lostf1sh.pixelplayeross.utils.MediaStorePermissionHelper
-                .createWriteRequestIntentSender(context, uris) ?: return@collectLatest
+            val intentSender = MediaStorePermissionHelper.createWriteRequestIntentSender(context, uris)
+                ?: return@collectLatest
             uris.mapTo(askedInterruptedSaveRestoreUris) { it.toString() }
             pendingInterruptedSaveRestore = true
             _toastEvents.emit(context.getString(R.string.metadata_restore_permission_prompt))
@@ -4671,7 +4694,9 @@ class PlayerViewModel @Inject constructor(
             }
         }
 
-        performLyricsSave(song, lyrics, preferSynced)
+        viewModelScope.launch {
+            if (awaitLocalWritePermission()) performLyricsSave(song, lyrics, preferSynced)
+        }
     }
 
     private fun performLyricsSave(song: Song, lyrics: Lyrics, preferSynced: Boolean) {
@@ -4710,6 +4735,7 @@ class PlayerViewModel @Inject constructor(
         coverArtUpdate: CoverArtUpdate?,
         customMetadataChanges: CustomMetadataChanges = CustomMetadataChanges(),
     ) {
+        if (isLocalPlaybackSong(song) && !awaitLocalWritePermission()) return
         val previousAlbumArt = song.albumArtUriString
 
         val result = metadataEditStateHolder.saveMetadata(
@@ -4968,6 +4994,7 @@ class PlayerViewModel @Inject constructor(
     }
 
     private suspend fun performBatchEditGenre(songs: List<Song>, newGenre: String) {
+            if (songs.any(::isLocalPlaybackSong) && !awaitLocalWritePermission()) return
             Timber.tag("PlayerViewModel").d("Starting batch genre update for ${songs.size} songs to '$newGenre'")
             _toastEvents.emit(context.getString(R.string.player_updating_n_songs, songs.size))
 

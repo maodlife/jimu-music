@@ -128,6 +128,11 @@ fun UnifiedPlayerSheetV2(
         playerViewModel.onWritePermissionResult(result.resultCode == android.app.Activity.RESULT_OK)
     }
 
+    val legacyWriteLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.RequestPermission(),
+        playerViewModel::onLegacyWritePermissionResult,
+    )
+
     val deletePermissionLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.StartIntentSenderForResult()
     ) { result ->
@@ -139,6 +144,11 @@ fun UnifiedPlayerSheetV2(
             launch {
                 playerViewModel.toastEvents.collect { message ->
                     Toast.makeText(latestContext, message, Toast.LENGTH_SHORT).show()
+                }
+            }
+            launch {
+                playerViewModel.legacyWritePermissionRequest.collect {
+                    legacyWriteLauncher.launch(android.Manifest.permission.WRITE_EXTERNAL_STORAGE)
                 }
             }
             launch {

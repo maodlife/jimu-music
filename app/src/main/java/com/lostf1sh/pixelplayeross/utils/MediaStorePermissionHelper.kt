@@ -7,6 +7,7 @@ import android.net.Uri
 import android.os.Build
 import android.provider.BaseColumns
 import android.provider.MediaStore
+import androidx.annotation.ChecksSdkIntAtLeast
 import androidx.annotation.RequiresApi
 import timber.log.Timber
 
@@ -19,6 +20,9 @@ import timber.log.Timber
  */
 object MediaStorePermissionHelper {
     private const val MEDIASTORE_AUTHORITY = "media"
+
+    @get:ChecksSdkIntAtLeast(api = Build.VERSION_CODES.R)
+    val supportsItemWriteRequests: Boolean get() = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R
 
     data class DeleteRequest(
         val intentSender: IntentSender,
@@ -59,7 +63,7 @@ object MediaStorePermissionHelper {
             } else {
                 MediaStore.VOLUME_EXTERNAL_PRIMARY
             }
-            MediaStore.Audio.Media.getContentUri(targetVolume, songId)
+            audioItemUri(targetVolume, songId)
         } else {
             ContentUris.withAppendedId(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, songId)
         }
@@ -71,11 +75,14 @@ object MediaStorePermissionHelper {
     fun getMediaStoreUri(songId: Long): Uri? {
         if (songId <= 0) return null
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            MediaStore.Audio.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY, songId)
+            audioItemUri(MediaStore.VOLUME_EXTERNAL_PRIMARY, songId)
         } else {
             ContentUris.withAppendedId(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, songId)
         }
     }
+
+    internal fun audioItemUri(volumeName: String, songId: Long): Uri =
+        ContentUris.withAppendedId(MediaStore.Audio.Media.getContentUri(volumeName), songId)
 
     fun getAudioMediaStoreUris(context: Context, songId: Long): List<Uri> {
         if (songId <= 0) return emptyList()
@@ -91,11 +98,11 @@ object MediaStorePermissionHelper {
 
         return buildList {
             specificVolumes.forEach { volumeName ->
-                add(MediaStore.Audio.Media.getContentUri(volumeName, songId))
+                add(audioItemUri(volumeName, songId))
             }
-            add(MediaStore.Audio.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY, songId))
+            add(audioItemUri(MediaStore.VOLUME_EXTERNAL_PRIMARY, songId))
             if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
-                add(MediaStore.Audio.Media.getContentUri(MediaStore.VOLUME_EXTERNAL, songId))
+                add(audioItemUri(MediaStore.VOLUME_EXTERNAL, songId))
             }
         }.distinctBy { it.toString() }
     }

@@ -79,10 +79,10 @@ android {
 
     defaultConfig {
         applicationId = "app.jimumusic.player"
-        minSdk = 30
+        minSdk = 29
         targetSdk = 37
-        versionCode = (project.findProperty("APP_VERSION_CODE") as? String)?.toInt() ?: 1
-        versionName = (project.findProperty("APP_VERSION_NAME") as? String) ?: "1.0.0"
+        versionCode = (project.findProperty("APP_VERSION_CODE") as? String)?.toInt() ?: 2
+        versionName = (project.findProperty("APP_VERSION_NAME") as? String) ?: "1.0.1"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }

@@ -1,5 +1,6 @@
 package com.lostf1sh.pixelplayeross.utils
 
+import android.os.Build
 import android.provider.MediaStore
 
 private val MIDI_MIME_SELECTION_ARGS = arrayOf(
@@ -12,6 +13,22 @@ private val MIDI_EXTENSION_SELECTION_ARGS = arrayOf(
     "%.mid",
     "%.midi"
 )
+
+/** Optional columns must be left out of the query on Android 10 or the whole query can fail. */
+internal fun localAudioProjection(includeGenre: Boolean = false): Array<String> {
+    val columns = mutableListOf(
+        MediaStore.Audio.Media._ID, MediaStore.Audio.Media.TITLE, MediaStore.Audio.Media.ARTIST,
+        MediaStore.Audio.Media.ARTIST_ID, MediaStore.Audio.Media.ALBUM, MediaStore.Audio.Media.ALBUM_ID,
+        MediaStore.Audio.Media.DATA, MediaStore.Audio.Media.DURATION, MediaStore.Audio.Media.MIME_TYPE,
+        MediaStore.Audio.Media.TRACK, MediaStore.Audio.Media.YEAR,
+        MediaStore.Audio.Media.DATE_ADDED, MediaStore.Audio.Media.DATE_MODIFIED,
+    )
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+        columns.add(MediaStore.Audio.Media.ALBUM_ARTIST)
+        if (includeGenre) columns.add(MediaStore.Audio.Media.GENRE)
+    }
+    return columns.toTypedArray()
+}
 
 /**
  * Builds the baseline MediaStore selection for user-facing local audio.

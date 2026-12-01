@@ -2,10 +2,12 @@ package com.lostf1sh.pixelplayeross.presentation.viewmodel
 
 import android.content.Context
 import android.content.IntentSender
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Bundle
 import app.cash.turbine.test
 import com.lostf1sh.pixelplayeross.data.database.AlbumArtThemeDao
+import com.lostf1sh.pixelplayeross.data.media.InterruptedSaveResumeResult
 import com.google.common.util.concurrent.ListenableFuture
 import com.lostf1sh.pixelplayeross.data.model.SearchFilterType
 import com.lostf1sh.pixelplayeross.data.model.SearchHistoryItem
@@ -797,6 +799,7 @@ class PlayerViewModelTest {
             // The view model's init coroutine has not run yet, so it collects this flow.
             every { mockMetadataEditStateHolder.songsAwaitingWriteAccess } returns songsAwaitingWriteAccess
             mockkObject(MediaStorePermissionHelper)
+            every { MediaStorePermissionHelper.supportsItemWriteRequests } returns true
             every {
                 MediaStorePermissionHelper.createWriteRequestIntentSender(any(), any())
             } returns restoreIntentSender
@@ -846,6 +849,28 @@ class PlayerViewModelTest {
                     MediaStorePermissionHelper.createWriteRequestIntentSender(any(), awaitingUris)
                 }
                 assertSame(restoreIntentSender, awaitItem())
+                expectNoEvents()
+            }
+        }
+
+        @Test
+        fun `Android 10 restores an interrupted save after storage write permission is granted`() = runTest {
+            every { MediaStorePermissionHelper.supportsItemWriteRequests } returns false
+            every {
+                ContextCompat.checkSelfPermission(any(), android.Manifest.permission.WRITE_EXTERNAL_STORAGE)
+            } returns PackageManager.PERMISSION_DENIED
+            coEvery { mockMetadataEditStateHolder.resumeInterruptedWriteBacks() } returns
+                InterruptedSaveResumeResult(restored = 2, stillPending = 0)
+
+            playerViewModel.legacyWritePermissionRequest.test {
+                songsAwaitingWriteAccess.value = awaitingUris
+                advanceUntilIdle()
+                awaitItem()
+                coVerify(exactly = 0) { mockMetadataEditStateHolder.resumeInterruptedWriteBacks() }
+                playerViewModel.onLegacyWritePermissionResult(true)
+                advanceUntilIdle()
+                coVerify(exactly = 1) { mockMetadataEditStateHolder.resumeInterruptedWriteBacks() }
+                verify(exactly = 0) { MediaStorePermissionHelper.createWriteRequestIntentSender(any(), any()) }
                 expectNoEvents()
             }
         }

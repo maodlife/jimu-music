@@ -14,7 +14,6 @@ import android.os.ParcelFileDescriptor
 import android.os.StatFs
 import android.provider.MediaStore
 import android.util.Base64
-import androidx.annotation.RequiresApi
 import androidx.core.content.ContextCompat
 import androidx.core.net.toUri
 import com.kyant.taglib.Picture
@@ -29,6 +28,7 @@ import com.lostf1sh.pixelplayeross.data.preferences.UserPreferencesRepository
 import com.lostf1sh.pixelplayeross.data.worker.collectArtistNames
 import com.lostf1sh.pixelplayeross.utils.AlbumArtUtils
 import com.lostf1sh.pixelplayeross.utils.LocalArtworkUri
+import com.lostf1sh.pixelplayeross.utils.MediaStorePermissionHelper
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -282,7 +282,6 @@ class SongMetadataEditor(
         )
     }
 
-    @RequiresApi(Build.VERSION_CODES.R)
     suspend fun editSongMetadata(
         songId: Long,
         newTitle: String,
@@ -846,7 +845,7 @@ class SongMetadataEditor(
             val volumeName = cursor.getString(cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.VOLUME_NAME))
                 ?.takeIf { it != MediaStore.VOLUME_EXTERNAL }
                 ?: MediaStore.VOLUME_EXTERNAL_PRIMARY
-            MediaStoreRow(id, MediaStore.Audio.Media.getContentUri(volumeName, id))
+            MediaStoreRow(id, MediaStorePermissionHelper.audioItemUri(volumeName, id))
         }
     } catch (e: Exception) {
         Timber.tag(TAG).w(e, "METADATA_EDIT: Could not look up the MediaStore row of $path")
@@ -1369,7 +1368,6 @@ class SongMetadataEditor(
         }
     }
 
-    @RequiresApi(Build.VERSION_CODES.R)
     private fun updateMediaStoreMetadata(
         songId: Long,
         title: String,
@@ -1387,12 +1385,12 @@ class SongMetadataEditor(
                 put(MediaStore.Audio.Media.TITLE, title)
                 put(MediaStore.Audio.Media.ARTIST, artist)
                 put(MediaStore.Audio.Media.ALBUM, album)
-                put(MediaStore.Audio.Media.GENRE, genre)
                 val encodedTrack = ((discNumber ?: 0) * 1000) + trackNumber
                 put(MediaStore.Audio.Media.TRACK, encodedTrack)
                 put(MediaStore.Audio.Media.DATE_MODIFIED, System.currentTimeMillis() / 1000)
-                if (!albumArtist.isNullOrBlank()) {
-                    put(MediaStore.Audio.Media.ALBUM_ARTIST, albumArtist)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    put(MediaStore.Audio.Media.GENRE, genre)
+                    if (!albumArtist.isNullOrBlank()) put(MediaStore.Audio.Media.ALBUM_ARTIST, albumArtist)
                 }
             }
 

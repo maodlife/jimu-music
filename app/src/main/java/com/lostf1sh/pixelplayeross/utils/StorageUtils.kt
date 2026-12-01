@@ -1,6 +1,7 @@
 package com.lostf1sh.pixelplayeross.utils
 
 import android.content.Context
+import android.os.Build
 import android.os.Environment
 import android.os.storage.StorageManager
 import android.os.storage.StorageVolume
@@ -45,9 +46,9 @@ object StorageUtils {
         for (volume in storageVolumes) {
             if (volume.state != Environment.MEDIA_MOUNTED) continue
 
-            val path = getVolumePath(volume) ?: continue
+            val path = getVolumePath(context, storageManager, volume) ?: continue
 
-            val storageType = determineStorageType(volume)
+            val storageType = determineStorageType(context, volume)
             val displayName = when (storageType) {
                 StorageType.INTERNAL -> "Internal Storage"
                 StorageType.SD_CARD -> "SD Card"
@@ -73,24 +74,19 @@ object StorageUtils {
     /**
      * Get the file path for a StorageVolume
      */
-    private fun getVolumePath(volume: StorageVolume): File? {
-        return try {
-            volume.directory
-        } catch (e: Exception) {
-            try {
-                val getPath = volume.javaClass.getMethod("getPath")
-                val path = getPath.invoke(volume) as? String
-                path?.let { File(it) }
-            } catch (e: Exception) {
-                null
-            }
-        }
+    private fun getVolumePath(context: Context, manager: StorageManager, volume: StorageVolume): File? {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) return volume.directory
+        if (volume.isPrimary) return Environment.getExternalStorageDirectory()
+
+        // Android 10 exposes the volume through its app-specific Android/data directory.
+        val files = context.getExternalFilesDirs(null).firstOrNull { it != null && manager.getStorageVolume(it) == volume }
+        return generateSequence(files) { it.parentFile }.firstOrNull { it.name == "Android" }?.parentFile
     }
 
     /**
      * Determine the storage type based on StorageVolume properties
      */
-    private fun determineStorageType(volume: StorageVolume): StorageType {
+    private fun determineStorageType(context: Context, volume: StorageVolume): StorageType {
         if (volume.isPrimary) {
             return StorageType.INTERNAL
         }
@@ -99,7 +95,7 @@ object StorageUtils {
             return StorageType.INTERNAL
         }
 
-        val description = volume.getDescription(null)?.lowercase() ?: ""
+        val description = volume.getDescription(context)?.lowercase() ?: ""
         
         return when {
             description.contains("usb") -> StorageType.USB

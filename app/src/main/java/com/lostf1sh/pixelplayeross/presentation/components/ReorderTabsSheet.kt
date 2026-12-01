@@ -55,6 +55,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import android.view.HapticFeedbackConstants
+import androidx.core.view.HapticFeedbackConstantsCompat
 import com.lostf1sh.pixelplayeross.R
 import com.lostf1sh.pixelplayeross.presentation.library.LibraryTabId
 import com.lostf1sh.pixelplayeross.presentation.utils.LocalAppHapticsConfig
@@ -237,14 +238,14 @@ fun ReorderTabsSheet(
                                                         performAppCompatHapticFeedback(
                                                             view,
                                                             appHapticsConfig,
-                                                            HapticFeedbackConstants.GESTURE_START
+                                                            HapticFeedbackConstantsCompat.GESTURE_START
                                                         )
                                                     },
                                                     onDragStopped = {
                                                         performAppCompatHapticFeedback(
                                                             view,
                                                             appHapticsConfig,
-                                                            HapticFeedbackConstants.GESTURE_END
+                                                            HapticFeedbackConstantsCompat.GESTURE_END
                                                         )
                                                     }
                                                 )
