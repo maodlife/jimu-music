@@ -37,6 +37,16 @@ class MusicDaoTest {
         db.close()
     }
 
+    @Test
+    fun recordPlayAccumulatesCountAndDurationOnDevice() = runTest {
+        val engagement = db.engagementDao()
+        engagement.recordPlay("first", 5000, 100)
+        engagement.recordPlay("second", 1100, 102)
+        engagement.recordPlay("first", 3000, 105)
+        assertEquals(SongEngagementEntity("first", 2, 8000, 105), engagement.getEngagement("first"))
+        assertEquals(SongEngagementEntity("second", 1, 1100, 102), engagement.getEngagement("second"))
+    }
+
     private fun createSongEntity(
         id: Long,
         title: String,

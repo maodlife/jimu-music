@@ -25,9 +25,8 @@ class PlaylistMigrationTest {
         migrationHelper.createDatabase(DATABASE_NAME, 5).apply {
             execSQL(
                 "INSERT INTO playlist_songs (playlist_id, song_id, sort_order) VALUES " +
-                    "('playlist-1', 'intro', 0), " +
-                    "('playlist-1', 'chorus', 1), " +
-                    "('playlist-1', 'outro', 2)"
+                    "('playlist-1', 'intro', 4), ('playlist-2', 'solo', 9), " +
+                    "('playlist-1', 'chorus', 4), ('playlist-1', 'outro', 7)"
             )
             close()
         }
@@ -46,6 +45,10 @@ class PlaylistMigrationTest {
             assertThat(database.playlistSongIds("playlist-1"))
                 .containsExactly("intro", "chorus", "outro", "chorus")
                 .inOrder()
+            database.query("SELECT sort_order FROM playlist_songs WHERE playlist_id = 'playlist-2'").use { rows ->
+                assertThat(rows.moveToFirst()).isTrue()
+                assertThat(rows.getInt(0)).isEqualTo(0)
+            }
         }
     }
 

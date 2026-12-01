@@ -185,19 +185,26 @@ val MIGRATION_5_6 = object : Migration(5, 6) {
                 )
             """.trimIndent()
         )
-        db.execSQL(
-            """
-                INSERT INTO `playlist_songs_v6` (`playlist_id`, `song_id`, `sort_order`)
-                SELECT
-                    `playlist_id`,
-                    `song_id`,
-                    ROW_NUMBER() OVER (
-                        PARTITION BY `playlist_id`
-                        ORDER BY `sort_order`, `rowid`
-                    ) - 1
-                FROM `playlist_songs`
-            """.trimIndent()
-        )
+        // Android 10's SQLite lacks window functions. Stream the same stable ordering in one pass.
+        val orderedSongs = "SELECT playlist_id, song_id FROM playlist_songs ORDER BY playlist_id, sort_order, rowid"
+        db.query(orderedSongs).use { rows ->
+            val insertSql = "INSERT INTO playlist_songs_v6 (playlist_id, song_id, sort_order) VALUES (?, ?, ?)"
+            db.compileStatement(insertSql).use { insert ->
+                var previousPlaylist: String? = null
+                var position = 0L
+                while (rows.moveToNext()) {
+                    val playlist = rows.getString(0)
+                    if (playlist != previousPlaylist) {
+                        previousPlaylist = playlist
+                        position = 0
+                    }
+                    insert.bindString(1, playlist)
+                    insert.bindString(2, rows.getString(1))
+                    insert.bindLong(3, position++)
+                    insert.executeInsert()
+                }
+            }
+        }
         db.execSQL("DROP TABLE `playlist_songs`")
         db.execSQL("ALTER TABLE `playlist_songs_v6` RENAME TO `playlist_songs`")
         db.execSQL(

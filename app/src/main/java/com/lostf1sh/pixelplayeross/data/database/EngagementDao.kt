@@ -41,19 +41,26 @@ interface EngagementDao {
     @Query("DELETE FROM song_engagements")
     suspend fun clearAllEngagements()
 
-    /**
-     * Increments play count and updates last played timestamp atomically.
-     * More efficient than read-modify-write pattern.
-     */
     @Query("""
-        INSERT INTO song_engagements (song_id, play_count, total_play_duration_ms, last_played_timestamp)
-        VALUES (:songId, 1, :durationMs, :timestamp)
-        ON CONFLICT(song_id) DO UPDATE SET
+        UPDATE song_engagements SET
             play_count = play_count + 1,
             total_play_duration_ms = total_play_duration_ms + :durationMs,
             last_played_timestamp = :timestamp
+        WHERE song_id = :songId
     """)
-    suspend fun recordPlay(songId: String, durationMs: Long, timestamp: Long)
+    suspend fun incrementRecordedPlay(songId: String, durationMs: Long, timestamp: Long): Int
+
+    @Transaction
+    suspend fun recordPlay(songId: String, durationMs: Long, timestamp: Long) {
+        if (incrementRecordedPlay(songId, durationMs, timestamp) == 0) {
+            upsertEngagement(SongEngagementEntity(
+                songId = songId,
+                playCount = 1,
+                totalPlayDurationMs = durationMs,
+                lastPlayedTimestamp = timestamp,
+            ))
+        }
+    }
 
     /**
      * Get top songs by play count for quick access.
