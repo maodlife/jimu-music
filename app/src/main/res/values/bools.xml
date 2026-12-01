@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Only Android 10 needs legacy access to local music and sidecar files. -->
+    <bool name="request_legacy_music_storage">true</bool>
+</resources>
