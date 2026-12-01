@@ -12,6 +12,7 @@ permissions:
 
 jobs:
   claude:
+    if: github.repository == 'PixelPlayerHQ/PixelPlayerOSS'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

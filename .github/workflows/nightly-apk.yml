@@ -16,6 +16,7 @@ concurrency:
 
 jobs:
   changes:
+    if: github.repository == 'PixelPlayerHQ/PixelPlayerOSS'
     runs-on: ubuntu-latest
     outputs:
       current-sha: ${{ steps.nightly-changes.outputs.current-sha }}

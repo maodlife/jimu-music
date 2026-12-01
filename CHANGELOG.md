@@ -1,8 +1,16 @@
 # Changelog
 
-All notable changes to PixelPlayerOSS will be documented in this file.
+## Jimu Music 1.0.1 · 2026-12-01
 
-## [Unreleased]
+- Added Android 10 support for local music, playlist playback, tag editing and listening statistics.
+- Preserved playlist repeat counts and music permissions when updating from 1.0.0 on Android 11 and newer.
+
+## Jimu Music 1.0.0 · 2026-11-30
+
+- Added per-song repeat counts to playlists. Tap the number to add a play or the reset arrow to return to one.
+- Built on PixelPlayerOSS v0.4.0 with a separate Android application ID and launcher icon.
+
+## PixelPlayerOSS changes
 
 ## [0.4.0] - 2026-10-17
 

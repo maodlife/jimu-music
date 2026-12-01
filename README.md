@@ -1,6 +1,8 @@
 # 积木音乐 · Jimu Music
 
-适用于 Android 10 及以上的开源音乐播放器。可以给歌单中的每首歌设置播放遍数，多听几遍后自动接着播下一首。
+积木音乐是一款支持 Android 10 及以上的开源离线音乐播放器。你可以在同一张歌单里为每首歌单独设置重复播放次数。比如只想让第二首播放两遍，把它旁边的数字点到 2，播放器就会在第二遍结束后自动切到第三首。
+
+Jimu Music is an offline Android music player with per-song repeat counts in playlists. To repeat a song a set number of times, tap the number next to it. Set the second track to 2 and the player plays tracks **1 → 2 → 2 → 3 → 4**, including when the screen is locked. Each playlist remembers its own counts.
 
 ## 歌单播放
 
@@ -16,24 +18,21 @@
 
 ## 安装与构建
 
-将本机的[签名安装包](dist/JimuMusic-1.0.1.apk)传到 Android 手机上，点开安装。如果系统询问安装权限，在提示页允许当前文件管理器安装应用即可。发布版包名是 `app.jimumusic.player`，可与上游播放器同时安装。
+在 Android 手机上下载签名 APK，点开安装。如果系统询问安装权限，在提示页允许当前文件管理器安装应用即可。发布版包名是 `app.jimumusic.player`，可以和上游播放器同时安装。[下载积木音乐 APK / Download APK](https://github.com/maodlife/jimu-music/releases/latest)
 
 Android 10 首次启动时请允许读取本地音乐。播放、创建歌单和设置遍数只需要读取权限。编辑歌曲文件或删除手机上的音频时，应用会另行请求写入权限。
 
-本机命令行环境位于项目的 `.android-build/`。从项目根目录构建调试 APK 和运行单元测试：
+从源码构建需要 JDK 21、Android SDK Platform 37 和 Build Tools 36.0.0。设置 `ANDROID_HOME` 后，在项目根目录运行以下命令即可生成通用调试 APK 和执行单元测试。
 
 ```sh
-source .android-build/env.sh
 ./gradlew :app:assembleDebug :app:testDebugUnitTest -Ppixelplayer.enableAbiSplits=false
 ```
 
-其他电脑使用 JDK 21、Android SDK Platform 37 和 Build Tools 36.0.0，设置 `ANDROID_HOME` 后运行同一条 Gradle 命令。设备测试使用 `:app:connectedDebugAndroidTest`。
-
-要重新生成通用发布 APK，运行 `./gradlew :app:assembleRelease -Ppixelplayer.enableAbiSplits=false`。本机 `signing/jimu-release.jks` 和 `keystore.properties` 用于后续签名升级，请一并私下备份。
+设备测试使用 `./gradlew :app:connectedDebugAndroidTest`。构建供自行签名的通用发布 APK 可运行 `./gradlew :app:assembleRelease -Ppixelplayer.enableAbiSplits=false -Ppixelplayer.disableReleaseSigning=true`。
 
 ## 来源
 
-基于 PixelPlayerOSS 的稳定版 v0.4.0，保留了原版的 Material 3 界面、Media3 播放服务、本地曲库、队列、收藏、歌词、均衡器、睡眠定时、桌面小组件、备份恢复及自托管音乐库功能。项目的独立包名、图标、歌单计数与本地签名由本分支提供。[上游版本](https://github.com/PixelPlayerHQ/PixelPlayerOSS/tree/v0.4.0)
+积木音乐基于 PixelPlayerOSS v0.4.0。2026-11-30 至 2026-12-01，本项目新增了歌单逐曲播放遍数和重置功能，适配了 Android 10，并采用独立的包名和图标。曲库、播放队列、收藏、歌词、均衡器、睡眠定时和自托管音乐库等功能沿用上游实现。积木音乐修改版源码按 `GPL-3.0-or-later` 发布。[上游版本](https://github.com/PixelPlayerHQ/PixelPlayerOSS/tree/v0.4.0) · [本项目许可证](LICENSE)
 
 ## License
 

@@ -25,6 +25,7 @@ concurrency:
 
 jobs:
   build-and-release:
+    if: github.repository == 'PixelPlayerHQ/PixelPlayerOSS'
     runs-on: blacksmith-4vcpu-ubuntu-2404
 
     steps:
